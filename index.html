@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="fr" dir="ltr" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Irrigation intelligente</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script>
+  // Theme + langue memorises (sans erreur si le stockage est bloque)
+  (function () {
+    var th = null, lg = null;
+    try { th = localStorage.getItem("irr-theme"); lg = localStorage.getItem("irr-lang"); } catch (e) {}
+    if (!th) th = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    if (lg !== "ar" && lg !== "fr") lg = "fr";
+    var d = document.documentElement;
+    d.setAttribute("data-theme", th); d.lang = lg; d.dir = lg === "ar" ? "rtl" : "ltr";
+  })();
+</script>
+<style>
+  :root[data-theme="dark"] {
+    --bg: #05100b; --bg2: #0a2016; --glass: rgba(255,255,255,.055); --glass2: rgba(255,255,255,.09);
+    --stroke: rgba(255,255,255,.12); --ink: #eafaf1; --muted: #93afa0; --ok: #34d399; --water: #38bdf8;
+    --warn: #fbbf24; --crit: #f87171; --shadow: 0 22px 50px rgba(0,0,0,.45); --blob1: #10b981; --blob2: #0ea5e9; --blob3: #84cc16;
+    --field: rgba(255,255,255,.06);
+  }
+  :root[data-theme="light"] {
+    --bg: #e9f6ee; --bg2: #d3eedf; --glass: rgba(255,255,255,.7); --glass2: rgba(255,255,255,.92);
+    --stroke: rgba(14,80,50,.14); --ink: #0e2a1c; --muted: #4f6a5b; --ok: #0e9f6e; --water: #0f78c8;
+    --warn: #c27a00; --crit: #d03b3b; --shadow: 0 18px 40px rgba(20,90,55,.14); --blob1: #6ee7b7; --blob2: #7dd3fc; --blob3: #bef264;
+    --field: rgba(14,80,50,.06);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--ink); background: var(--bg);
+    font: 16px/1.5 "Outfit", "Tajawal", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    overflow-x: hidden;
+  }
+  html[lang="ar"] body { font-family: "Tajawal", "Outfit", system-ui, "Segoe UI", sans-serif; line-height: 1.7; }
+
+  /* ---------- Fond anime ---------- */
+  .bg { position: fixed; inset: 0; z-index: -1; overflow: hidden;
+        background: radial-gradient(1200px 700px at 80% -10%, var(--bg2), transparent 60%), var(--bg); }
+  .blob { position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%; filter: blur(80px); opacity: .28;
+          animation: drift 22s ease-in-out infinite alternate; }
+  .blob.b1 { background: var(--blob1); top: -16vmax; inset-inline-start: -10vmax; }
+  .blob.b2 { background: var(--blob2); bottom: -20vmax; inset-inline-end: -12vmax; animation-duration: 28s; }
+  .blob.b3 { background: var(--blob3); top: 40%; inset-inline-start: 45%; width: 28vmax; height: 28vmax; opacity: .16; animation-duration: 34s; }
+  .grid-lines { position: absolute; inset: 0; opacity: .5;
+    background-image: linear-gradient(var(--field) 1px, transparent 1px), linear-gradient(90deg, var(--field) 1px, transparent 1px);
+    background-size: 56px 56px; mask-image: radial-gradient(ellipse at 50% 0%, #000 0%, transparent 70%); }
+  @keyframes drift { to { transform: translate3d(6vmax, 5vmax, 0) scale(1.15); } }
+
+  /* ---------- Structure ---------- */
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 18px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .logo { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center;
+          background: linear-gradient(135deg, var(--ok), var(--water)); box-shadow: 0 10px 26px color-mix(in srgb, var(--ok) 40%, transparent); }
+  .logo svg { width: 30px; height: 30px; }
+  h1 { font-size: clamp(1.3rem, 2.6vw, 1.8rem); margin: 0; font-weight: 800; letter-spacing: -.01em; }
+  html[lang="ar"] h1 { letter-spacing: 0; }
+  .sub { color: var(--muted); font-size: .9rem; }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .seg { display: inline-flex; padding: 4px; border-radius: 999px; background: var(--glass); border: 1px solid var(--stroke); backdrop-filter: blur(12px); }
+  .seg button { all: unset; cursor: pointer; padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: .85rem; color: var(--muted); transition: all .25s; }
+  .seg button[aria-pressed="true"] { background: linear-gradient(135deg, var(--ok), var(--water)); color: #031a10; }
+  .seg button:focus-visible, .iconbtn:focus-visible, .chip:focus-visible, .btn:focus-visible, input:focus-visible { outline: 3px solid var(--water); outline-offset: 2px; }
+  .iconbtn { all: unset; cursor: pointer; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+             background: var(--glass); border: 1px solid var(--stroke); backdrop-filter: blur(12px); transition: transform .2s; }
+  .iconbtn:hover { transform: translateY(-2px) rotate(8deg); }
+  .iconbtn svg { width: 20px; height: 20px; stroke: var(--ink); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .iconbtn[aria-pressed="true"] { background: color-mix(in srgb, var(--warn) 28%, var(--glass)); border-color: var(--warn); }
+  .pill { display: inline-flex; align-items: center; gap: 9px; padding: 8px 16px; border-radius: 999px; font-weight: 700; font-size: .88rem;
+          background: var(--glass); border: 1px solid var(--stroke); backdrop-filter: blur(12px); }
+  .pill .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); position: relative; }
+  .pill.ok .dot { background: var(--ok); } .pill.bad .dot { background: var(--crit); } .pill.demo .dot { background: var(--warn); }
+  .pill.ok .dot::after, .pill.demo .dot::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid currentColor;
+          color: var(--ok); opacity: 0; animation: ping 1.8s infinite; }
+  .pill.demo .dot::after { color: var(--warn); }
+  @keyframes ping { 0% { transform: scale(.5); opacity: .8; } 100% { transform: scale(1.6); opacity: 0; } }
+
+  main { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+  .card { position: relative; overflow: hidden; background: var(--glass); border: 1px solid var(--stroke); border-radius: 24px; padding: 20px;
+          backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: var(--shadow);
+          transition: transform .3s, border-color .3s; animation: rise .7s both; }
+  .card:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--ok) 45%, var(--stroke)); }
+  .card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent); }
+  @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+  .card h2 { margin: 0 0 14px; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; color: var(--muted);
+             display: flex; align-items: center; gap: 8px; }
+  html[lang="ar"] .card h2 { letter-spacing: 0; font-size: .92rem; text-transform: none; }
+  .card h2 .ico { font-size: 1.05rem; }
+  .c12 { grid-column: span 12; } .c7 { grid-column: span 7; } .c5 { grid-column: span 5; } .c3 { grid-column: span 3; }
+  .c4 { grid-column: span 4; } .c6 { grid-column: span 6; }
+  @media (max-width: 1000px) { .c3, .c4, .c5, .c6, .c7 { grid-column: span 6; } }
+  @media (max-width: 640px) { .c3, .c4, .c5, .c6, .c7 { grid-column: span 12; } }
+
+  /* ---------- Scene ---------- */
+  .hero { padding: 0; display: grid; grid-template-columns: 1.7fr 1fr; }
+  @media (max-width: 860px) { .hero { grid-template-columns: 1fr; } }
+  .scene { position: relative; min-height: 280px; background: #7cc4ff; }
+  .scene svg { display: block; width: 100%; height: 100%; min-height: 280px; }
+  .scene .tags { position: absolute; top: 14px; inset-inline-start: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .tag { padding: 5px 12px; border-radius: 999px; font-weight: 700; font-size: .82rem; background: rgba(8,24,16,.55); color: #fff;
+         backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.25); }
+  .decision { padding: 26px 24px; display: flex; flex-direction: column; justify-content: center; gap: 10px; position: relative; }
+  .decision .emoji { font-size: 3rem; line-height: 1; filter: drop-shadow(0 6px 14px rgba(0,0,0,.3)); display: inline-block; transition: transform .4s; }
+  .decision.pop .emoji { animation: pop .6s; }
+  @keyframes pop { 40% { transform: scale(1.35) rotate(-8deg); } }
+  .decision .kicker { color: var(--muted); font-size: .78rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+  html[lang="ar"] .decision .kicker { letter-spacing: 0; font-size: .92rem; text-transform: none; }
+  .decision .title { font-size: 1.7rem; font-weight: 800; line-height: 1.15; margin: 0; }
+  .decision .text { margin: 0; color: var(--muted); }
+  .decision .tone { position: absolute; inset-block: 18px; inset-inline-start: 0; width: 5px; border-radius: 0 6px 6px 0; background: var(--muted); transition: background .4s; }
+  html[dir="rtl"] .decision .tone { border-radius: 6px 0 0 6px; }
+  .decision[data-tone="ok"] .tone { background: var(--ok); } .decision[data-tone="water"] .tone { background: var(--water); }
+  .decision[data-tone="warn"] .tone { background: var(--warn); } .decision[data-tone="crit"] .tone { background: var(--crit); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .mini { padding: 4px 12px; border-radius: 999px; font-size: .8rem; font-weight: 700; background: var(--glass2); border: 1px solid var(--stroke); }
+
+  /* scene animations */
+  .drop { animation: fall .9s linear infinite; }
+  @keyframes fall { from { transform: translateY(0); opacity: .9; } to { transform: translateY(86px); opacity: 0; } }
+  .cloud { animation: float 9s ease-in-out infinite alternate; }
+  @keyframes float { to { transform: translateX(26px); } }
+  .sun-glow { animation: glow 3.2s ease-in-out infinite alternate; transform-origin: 540px 64px; }
+  @keyframes glow { to { transform: scale(1.25); opacity: .15; } }
+  .spray circle { opacity: 0; }
+  .spray.on circle { animation: spray 1.1s ease-out infinite; }
+  @keyframes spray { 0% { transform: translate(0, 0); opacity: 0; } 12% { opacity: 1; } 45% { transform: translate(calc(var(--dx) * .6), -34px); }
+                     100% { transform: translate(var(--dx), 78px); opacity: 0; } }
+  #plant { transition: transform 1s cubic-bezier(.3,1.4,.5,1); }
+  #plant .leaf { transition: fill .8s; }
+
+  /* ---------- Jauge ---------- */
+  .gaugebox { display: grid; place-items: center; }
+  .gauge { width: 100%; max-width: 190px; }
+  .gauge .track { fill: none; stroke: var(--glass2); stroke-width: 11; }
+  .gauge .bar { fill: none; stroke: currentColor; stroke-width: 11; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 70px 70px;
+                transition: stroke-dashoffset .9s cubic-bezier(.3,1,.4,1), color .4s; filter: drop-shadow(0 0 7px currentColor); }
+  .gauge .tick { stroke-width: 3; stroke-linecap: round; }
+  .gauge text { fill: var(--ink); text-anchor: middle; font-weight: 800; }
+  #gaugeBox { color: var(--ok); }
+  .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 14px; margin-top: 10px; font-size: .78rem; color: var(--muted); }
+  .legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-inline-end: 5px; vertical-align: middle; }
+
+  /* ---------- Pompe ---------- */
+  .pumpstate { font-size: 1.9rem; font-weight: 800; margin: 2px 0 0; }
+  .pumpsub { color: var(--muted); margin: 0 0 8px; }
+  .pumpsvg { width: 100%; }
+  .flow { stroke-dasharray: 7 9; }
+  .on .flow { animation: flow .7s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -16; } }
+  .impeller { transform-origin: 40px 40px; }
+  .on .impeller { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .pumpwrap .water { opacity: .25; transition: opacity .4s; } .pumpwrap.on .water { opacity: 1; }
+  .pumpwrap.on .body { stroke: var(--water); }
+
+  /* ---------- Pluie ---------- */
+  .rainbig { display: flex; align-items: baseline; gap: 6px; font-size: 2.8rem; font-weight: 800; line-height: 1; }
+  .rainbig small { font-size: 1.2rem; color: var(--muted); }
+  input[type=range] { direction: ltr; width: 100%; height: 8px; border-radius: 99px; -webkit-appearance: none; appearance: none; margin: 18px 0 12px;
+    background: linear-gradient(90deg, var(--warn), var(--water)); cursor: pointer; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 4px solid var(--water);
+    box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+  input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 4px solid var(--water); }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { all: unset; cursor: pointer; padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: .82rem; background: var(--glass2); border: 1px solid var(--stroke); transition: all .2s; }
+  .chip:hover { background: color-mix(in srgb, var(--water) 25%, var(--glass2)); transform: translateY(-2px); }
+  .note { color: var(--muted); font-size: .82rem; margin: 12px 0 0; }
+
+  /* ---------- Stats ---------- */
+  .stat { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
+  .stat + .stat { border-top: 1px solid var(--stroke); }
+  .stat .badge { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; font-size: 1.4rem; flex: none;
+                 background: color-mix(in srgb, var(--water) 22%, transparent); }
+  .stat .badge.g { background: color-mix(in srgb, var(--ok) 22%, transparent); }
+  .stat b { display: block; font-size: 2rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: .82rem; }
+
+  /* ---------- Graphique ---------- */
+  .chartbox { position: relative; height: 300px; direction: ltr; }
+
+  /* ---------- Reglages & journal ---------- */
+  .field { margin-bottom: 14px; }
+  .field label { display: flex; justify-content: space-between; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
+  .field label output { color: var(--ink); font-weight: 800; }
+  .field input[type=range] { margin: 6px 0; height: 6px; background: var(--glass2); }
+  .btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: 14px; font-weight: 800;
+         background: linear-gradient(135deg, var(--ok), var(--water)); color: #031a10; box-shadow: 0 10px 24px color-mix(in srgb, var(--ok) 35%, transparent); transition: transform .2s; }
+  .btn:hover { transform: translateY(-2px); } .btn:active { transform: scale(.97); }
+  .btn.ghost { background: var(--glass2); color: var(--ink); box-shadow: none; border: 1px solid var(--stroke); }
+  .btnrow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; }
+  .msg { min-height: 1.3em; font-size: .86rem; color: var(--muted); margin-top: 10px; }
+  .timeline { list-style: none; margin: 0; padding: 0; position: relative; max-height: 330px; overflow: auto; }
+  .timeline li { position: relative; padding: 8px 0; padding-inline-start: 34px; animation: rise .5s both; }
+  .timeline li::before { content: ""; position: absolute; inset-inline-start: 11px; top: 0; bottom: 0; width: 2px; background: var(--stroke); }
+  .timeline li .dotl { position: absolute; inset-inline-start: 0; top: 8px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .8rem;
+                       background: var(--glass2); border: 2px solid var(--ok); z-index: 1; }
+  .timeline li[data-tone="water"] .dotl { border-color: var(--water); } .timeline li[data-tone="warn"] .dotl { border-color: var(--warn); }
+  .timeline li[data-tone="crit"] .dotl { border-color: var(--crit); } .timeline li[data-tone="none"] .dotl { border-color: var(--muted); }
+  .timeline time { display: block; color: var(--muted); font-size: .76rem; font-variant-numeric: tabular-nums; direction: ltr; }
+  .timeline .what { font-weight: 700; }
+  .empty { color: var(--muted); }
+
+  /* ---------- Alertes ---------- */
+  .banner { display: none; grid-column: span 12; padding: 14px 18px; border-radius: 18px; font-weight: 600; background: color-mix(in srgb, var(--warn) 18%, var(--glass));
+            border: 1px solid var(--warn); }
+  .banner.show { display: block; animation: rise .4s both; }
+  .banner.err { background: color-mix(in srgb, var(--crit) 18%, var(--glass)); border-color: var(--crit); }
+  .toast { position: fixed; inset-inline: 0; bottom: 22px; margin: 0 auto; width: max-content; max-width: 90vw; padding: 12px 22px; border-radius: 14px; z-index: 20;
+           background: var(--ink); color: var(--bg); font-weight: 700; box-shadow: var(--shadow); transform: translateY(90px); opacity: 0; transition: all .4s; }
+  .toast.show { transform: none; opacity: 1; }
+  footer { margin-top: 22px; text-align: center; color: var(--muted); font-size: .8rem; }
+  footer code { direction: ltr; unicode-bidi: embed; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"><div class="grid-lines"></div><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none" stroke="#031a10" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 3c4 5 7 8.5 7 13a7 7 0 0 1-14 0c0-4.5 3-8 7-13z"/><path d="M16 27V15"/><path d="M16 20c2-.2 3.6-1.2 4.4-3"/></svg>
+      </div>
+      <div><h1 data-i18n="title">Irrigation intelligente</h1><div class="sub" data-i18n="subtitle"></div></div>
+    </div>
+    <div class="tools">
+      <div class="seg" role="group" aria-label="Langue / اللغة">
+        <button id="langFr" type="button" aria-pressed="true">Français</button>
+        <button id="langAr" type="button" aria-pressed="false">العربية</button>
+      </div>
+      <button class="iconbtn" id="themeBtn" type="button" data-i18n-aria="theme" aria-label="Theme">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <button class="iconbtn" id="demoBtn" type="button" aria-pressed="false" data-i18n-aria="demoHint" aria-label="Demo">
+        <svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg>
+      </button>
+      <div class="pill" id="statusPill" role="status"><span class="dot"></span><span id="statusText"></span></div>
+    </div>
+  </header>
+
+  <main>
+    <div class="banner" id="banner" role="alert"></div>
+
+    <!-- SCENE + DECISION -->
+    <section class="card hero c12" aria-label="Scene">
+      <div class="scene">
+        <svg id="scene" viewBox="0 0 640 280" preserveAspectRatio="xMidYMid slice" role="img" data-i18n-aria="sceneAria" aria-label="Scene">
+          <defs>
+            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop id="skyTop" offset="0" stop-color="#4aa8ff"/><stop id="skyBot" offset="1" stop-color="#c4e8ff"/></linearGradient>
+            <linearGradient id="soil" x1="0" y1="0" x2="0" y2="1"><stop id="soilTop" offset="0" stop-color="#c8a068"/><stop id="soilBot" offset="1" stop-color="#8f6a3e"/></linearGradient>
+            <radialGradient id="sunGrad"><stop offset="0" stop-color="#fff6b0"/><stop offset="1" stop-color="#ffc83d"/></radialGradient>
+          </defs>
+          <rect width="640" height="280" fill="url(#sky)"/>
+          <g id="sunG" style="transition:opacity 1s">
+            <circle class="sun-glow" cx="540" cy="64" r="56" fill="#ffe27a" opacity=".3"/>
+            <circle cx="540" cy="64" r="32" fill="url(#sunGrad)"/>
+          </g>
+          <g id="cloudG" style="transition:opacity 1s">
+            <g class="cloud"><g id="cloudA" fill="#f4f9ff"><ellipse cx="160" cy="76" rx="58" ry="22"/><circle cx="126" cy="66" r="24"/><circle cx="168" cy="52" r="30"/><circle cx="210" cy="68" r="22"/></g></g>
+            <g class="cloud" style="animation-delay:-4s"><g id="cloudB" fill="#f4f9ff" transform="translate(280 -4)"><ellipse cx="160" cy="76" rx="46" ry="18"/><circle cx="132" cy="68" r="19"/><circle cx="166" cy="56" r="24"/><circle cx="198" cy="70" r="17"/></g></g>
+          </g>
+          <g id="rainG" stroke="#a9d8ff" stroke-width="2.4" stroke-linecap="round"></g>
+          <path d="M0 186 C 120 168, 220 196, 340 182 S 560 170, 640 184 V 280 H 0 Z" fill="#3aa655"/>
+          <rect x="0" y="198" width="640" height="82" fill="url(#soil)"/>
+          <g id="soilDots" fill="#7fc4ff"></g>
+          <path d="M0 198 C 100 192, 200 204, 320 197 S 540 192, 640 199" stroke="#2f8f47" stroke-width="7" fill="none"/>
+          <!-- arroseur -->
+          <g transform="translate(300 198)">
+            <rect x="-4" y="-62" width="8" height="62" rx="3" fill="#7b8a99"/><circle cx="0" cy="-64" r="9" fill="#9fb0c0"/><rect x="-10" y="-6" width="20" height="8" rx="3" fill="#6a7886"/>
+            <g class="spray" id="spray" transform="translate(0 -64)"></g>
+          </g>
+          <!-- plante -->
+          <g id="plant" style="transform:translate(440px,198px)">
+            <path d="M0 0 C -5 -30 5 -62 0 -96" stroke="#2f9b4f" stroke-width="7" fill="none" stroke-linecap="round"/>
+            <ellipse class="leaf" cx="-26" cy="-44" rx="27" ry="11" transform="rotate(-28 -26 -44)" fill="#3ddc84"/>
+            <ellipse class="leaf" cx="26" cy="-62" rx="27" ry="11" transform="rotate(28 26 -62)" fill="#3ddc84"/>
+            <ellipse class="leaf" cx="-18" cy="-82" rx="22" ry="9" transform="rotate(-40 -18 -82)" fill="#3ddc84"/>
+            <ellipse class="leaf" cx="0" cy="-106" rx="13" ry="22" fill="#3ddc84"/>
+          </g>
+          <g id="plant2" style="transform:translate(540px,198px) scale(.7)">
+            <path d="M0 0 C -4 -26 4 -52 0 -80" stroke="#2f9b4f" stroke-width="7" fill="none" stroke-linecap="round"/>
+            <ellipse class="leaf" cx="-22" cy="-38" rx="24" ry="10" transform="rotate(-28 -22 -38)" fill="#3ddc84"/>
+            <ellipse class="leaf" cx="22" cy="-54" rx="24" ry="10" transform="rotate(28 22 -54)" fill="#3ddc84"/>
+            <ellipse class="leaf" cx="0" cy="-90" rx="12" ry="20" fill="#3ddc84"/>
+          </g>
+        </svg>
+        <div class="tags"><span class="tag" id="tagRain">☔ --</span><span class="tag" id="tagSoil">🌱 --</span></div>
+      </div>
+      <div class="decision" id="decision" data-tone="none">
+        <span class="tone"></span>
+        <span class="emoji" id="decEmoji">⏳</span>
+        <div class="kicker" data-i18n="decisionKicker"></div>
+        <h2 class="title" id="decTitle" style="all:unset;display:block;font-size:1.7rem;font-weight:800;line-height:1.15">--</h2>
+        <p class="text" id="decText"></p>
+        <div class="chips"><span class="mini" id="chipHum">--</span><span class="mini" id="chipRain">--</span><span class="mini" id="chipPump">--</span></div>
+      </div>
+    </section>
+
+    <!-- JAUGE -->
+    <section class="card c3" style="animation-delay:.05s" aria-labelledby="h-hum">
+      <h2 id="h-hum"><span class="ico">💧</span><span data-i18n="hSoil"></span></h2>
+      <div class="gaugebox" id="gaugeBox">
+        <svg class="gauge" viewBox="0 0 140 140" role="img" data-i18n-aria="gaugeAria" aria-label="Gauge">
+          <circle class="track" cx="70" cy="70" r="56"/>
+          <circle class="bar" id="gaugeBar" cx="70" cy="70" r="56" stroke-dasharray="351.86" stroke-dashoffset="351.86"/>
+          <line class="tick" id="tickArr" x1="70" y1="4" x2="70" y2="20" stroke="#fbbf24"/>
+          <line class="tick" id="tickCrit" x1="70" y1="4" x2="70" y2="20" stroke="#f87171"/>
+          <text x="70" y="78" id="gaugeText" font-size="34">--</text>
+          <text x="70" y="98" font-size="12" fill="#93afa0" style="font-weight:600">%</text>
+        </svg>
+      </div>
+      <div class="legend"><span><i style="background:#fbbf24"></i><span data-i18n="legArr"></span></span><span><i style="background:#f87171"></i><span data-i18n="legCrit"></span></span></div>
+    </section>
+
+    <!-- POMPE -->
+    <section class="card c3" style="animation-delay:.1s" aria-labelledby="h-pump">
+      <h2 id="h-pump"><span class="ico">⚙️</span><span data-i18n="hPump"></span></h2>
+      <div class="pumpwrap" id="pumpWrap">
+        <div class="pumpstate" id="pumpText">--</div>
+        <p class="pumpsub" id="pumpSub">&nbsp;</p>
+        <svg class="pumpsvg" viewBox="0 0 220 80" aria-hidden="true">
+          <path class="flow water" d="M82 40 H210" stroke="var(--water)" stroke-width="5" fill="none" stroke-linecap="round"/>
+          <circle class="body" cx="40" cy="40" r="30" fill="var(--glass2)" stroke="var(--stroke)" stroke-width="3"/>
+          <g class="impeller"><path d="M40 40 L40 18 M40 40 L59 51 M40 40 L21 51" stroke="var(--ink)" stroke-width="5" stroke-linecap="round"/></g>
+          <circle cx="40" cy="40" r="5" fill="var(--ink)"/>
+          <path class="water" d="M200 22 c6 8 9 12 9 17 a9 9 0 0 1 -18 0 c0 -5 3 -9 9 -17z" fill="var(--water)"/>
+        </svg>
+      </div>
+    </section>
+
+    <!-- PLUIE -->
+    <section class="card c3" style="animation-delay:.15s" aria-labelledby="h-rain">
+      <h2 id="h-rain"><span class="ico">🌧️</span><span data-i18n="hRain"></span></h2>
+      <div class="rainbig"><span id="rainVal">0</span><small>%</small></div>
+      <input type="range" id="rainRange" min="0" max="100" step="5" value="0" data-i18n-aria="rainAria" aria-label="Rain">
+      <div class="presets" id="presets">
+        <button class="chip" type="button" data-v="0">☀️ 0</button><button class="chip" type="button" data-v="30">⛅ 30</button>
+        <button class="chip" type="button" data-v="70">🌦️ 70</button><button class="chip" type="button" data-v="90">⛈️ 90</button>
+      </div>
+      <p class="note" data-i18n="rainNote"></p>
+    </section>
+
+    <!-- STATS -->
+    <section class="card c3" style="animation-delay:.2s" aria-labelledby="h-stats">
+      <h2 id="h-stats"><span class="ico">📊</span><span data-i18n="hStats"></span></h2>
+      <div class="stat"><div class="badge">💦</div><div><b id="stPump">0</b><span data-i18n="stPump"></span></div></div>
+      <div class="stat"><div class="badge g">🌦️</div><div><b id="stRain">0</b><span data-i18n="stRain"></span></div></div>
+      <p class="note" data-i18n="statsNote"></p>
+    </section>
+
+    <!-- GRAPHIQUE -->
+    <section class="card c12" style="animation-delay:.25s" aria-labelledby="h-chart">
+      <h2 id="h-chart"><span class="ico">📈</span><span data-i18n="hChart"></span></h2>
+      <div class="chartbox"><canvas id="chart"></canvas></div>
+    </section>
+
+    <!-- REGLAGES -->
+    <section class="card c5" style="animation-delay:.3s" aria-labelledby="h-cfg">
+      <h2 id="h-cfg"><span class="ico">🎛️</span><span data-i18n="hCfg"></span></h2>
+      <div class="field"><label for="cfgArr"><span data-i18n="lblArr"></span><output id="oArr">40</output></label><input type="range" id="cfgArr" min="5" max="95" step="1" value="40"></div>
+      <div class="field"><label for="cfgCrit"><span data-i18n="lblCrit"></span><output id="oCrit">25</output></label><input type="range" id="cfgCrit" min="0" max="90" step="1" value="25"></div>
+      <div class="field"><label for="cfgPluie"><span data-i18n="lblRain"></span><output id="oPluie">60</output></label><input type="range" id="cfgPluie" min="0" max="100" step="5" value="60"></div>
+      <div class="btnrow"><button class="btn" id="cfgSave" type="button">💾 <span data-i18n="save"></span></button>
+        <button class="btn ghost" id="cfgReset" type="button" data-i18n="reset"></button></div>
+      <div class="msg" id="cfgMsg" role="status"></div>
+    </section>
+
+    <!-- JOURNAL -->
+    <section class="card c7" style="animation-delay:.35s" aria-labelledby="h-log">
+      <h2 id="h-log"><span class="ico">🕒</span><span data-i18n="hLog"></span></h2>
+      <ul class="timeline" id="log"></ul>
+    </section>
+  </main>
+
+  <footer><span data-i18n="footer"></span> · <code id="devId">ESP32</code> · <span data-i18n="lastUpd"></span> <span id="lastUpd">--</span></footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+// ====== A REMPLACER par TON firebaseConfig (etape 1) ======
+const firebaseConfig = {
+  apiKey: "AIzaSyBLb_0DumWZmwJVN45fIHXmlNVGAGByvUc",
+  authDomain: "irrigation-iot-ghassen.firebaseapp.com",
+  databaseURL: "https://irrigation-iot-ghassen-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "irrigation-iot-ghassen",
+  storageBucket: "irrigation-iot-ghassen.firebasestorage.app",
+  messagingSenderId: "419106673314",
+  appId: "1:419106673314:web:72108d2ff5a7335a47bdfb",
+  measurementId: "G-BFST9VG9Q8"
+
+};
+// ===========================================================
+
+const db = getDatabase(initializeApp(firebaseConfig));
+const $ = id => document.getElementById(id);
+const DEFAULT_CFG = { seuil_arrosage: 40, seuil_critique: 25, seuil_pluie: 60 };
+
+/* ================= Traductions ================= */
+const I18N = {
+  fr: {
+    title: "Irrigation intelligente", subtitle: "Zone 1 · humidité du sol + prévisions de pluie",
+    theme: "Changer de thème", demoHint: "Mode démo (données simulées)", sceneAria: "Illustration du champ : soleil ou pluie, arroseur et plante",
+    decisionKicker: "Décision du système", hSoil: "Humidité du sol", hPump: "Pompe", hRain: "Pluie prévue (simulation)", hStats: "Bilan observé",
+    hChart: "Historique de l'humidité (points bleus = pompe allumée)", hCfg: "Réglages (selon sol et culture)", hLog: "Journal des décisions",
+    legArr: "Seuil d'arrosage", legCrit: "Seuil critique", gaugeAria: "Jauge d'humidité du sol", rainAria: "Probabilité de pluie prévue",
+    rainNote: "Fais glisser le curseur pour simuler une prévision météo. Elle est envoyée à l'ESP32 via Firebase.",
+    stPump: "Cycles d'arrosage", stRain: "Arrosages retardés (pluie)",
+    statsNote: "Indicateurs de comportement depuis le démarrage : ce ne sont pas des litres d'eau économisés.",
+    lblArr: "Seuil d'arrosage (%)", lblCrit: "Seuil critique (%)", lblRain: "Pluie jugée probable à partir de (%)", save: "Enregistrer", reset: "Valeurs par défaut",
+    footer: "Projet IoT · Wokwi + Firebase", lastUpd: "Dernière mise à jour :",
+    waiting: "En attente de données…", online: "En ligne", offline: "Hors ligne (plus de données)", sensorBad: "Capteur en panne", demoOn: "Mode démo",
+    pumpOn: "ARROSAGE", pumpOff: "ARRÊT", pumpOnSub: "La pompe est allumée", pumpOffSub: "La pompe est éteinte", pumpOnShort: "Pompe : ON", pumpOffShort: "Pompe : OFF",
+    humShort: "Sol", rainShort: "Pluie", noEntries: "Aucune décision pour l'instant.",
+    noData: "Aucune donnée reçue : vérifie que la simulation Wokwi tourne et que le firebaseConfig est correct.",
+    denied: "Firebase refuse l'accès : vérifie les règles de la base (mode test expiré ?).",
+    rangeErr: "Valeurs entre 0 et 100 uniquement.", orderErr: "Le seuil critique doit être inférieur au seuil d'arrosage.",
+    saved: "Enregistré. Pris en compte au prochain cycle.", saveErr: "Erreur d'enregistrement : ", demoSaved: "Réglages appliqués (démo).", resetDone: "Valeurs par défaut rétablies (pense à enregistrer).",
+    msgs: {
+      SOL_SUFFISANT: ["Pas d'arrosage", "Le sol est assez humide.", "✅", "ok"],
+      ARROSAGE: ["Arrosage", "Sol un peu sec et pas de pluie annoncée : la pompe démarre.", "💧", "water"],
+      ARROSAGE_EN_COURS: ["Arrosage en cours", "La pompe continue jusqu'à atteindre l'humidité cible.", "🚿", "water"],
+      ATTENTE_PLUIE: ["Arrosage retardé", "Sol un peu sec mais pluie probable : on attend pour économiser l'eau.", "⏳", "warn"],
+      ARROSAGE_CRITIQUE: ["Arrosage prioritaire", "Sol très sec : on arrose malgré la pluie annoncée, pour protéger la culture.", "🚨", "crit"],
+      PAUSE_SECURITE: ["Pause de sécurité", "La pompe a tourné trop longtemps : pause avant de reprendre.", "🛑", "warn"],
+      CAPTEUR_HS: ["Capteur en panne", "Aucune mesure fiable : la pompe est coupée par sécurité.", "⚠️", "crit"]
+    },
+    chartHum: "Humidité (%)", chartArr: "Seuil d'arrosage", chartCrit: "Seuil critique"
+  },
+  ar: {
+    title: "الري الذكي", subtitle: "المنطقة 1 · رطوبة التربة + توقعات المطر",
+    theme: "تغيير المظهر", demoHint: "وضع العرض التجريبي (بيانات محاكاة)", sceneAria: "رسم توضيحي للحقل: شمس أو مطر، رشاش ونبتة",
+    decisionKicker: "قرار النظام", hSoil: "رطوبة التربة", hPump: "المضخة", hRain: "المطر المتوقع (محاكاة)", hStats: "الحصيلة المرصودة",
+    hChart: "سجل الرطوبة (النقاط الزرقاء = المضخة تعمل)", hCfg: "الإعدادات (حسب التربة والمحصول)", hLog: "سجل القرارات",
+    legArr: "عتبة الري", legCrit: "العتبة الحرجة", gaugeAria: "مقياس رطوبة التربة", rainAria: "احتمال المطر المتوقع",
+    rainNote: "حرّك المنزلق لمحاكاة توقعات الطقس. تُرسل إلى ESP32 عبر Firebase.",
+    stPump: "دورات الري", stRain: "ريّات مؤجلة (بسبب المطر)",
+    statsNote: "مؤشرات لسلوك النظام منذ التشغيل، وليست لترات ماء تم توفيرها.",
+    lblArr: "عتبة الري (%)", lblCrit: "العتبة الحرجة (%)", lblRain: "يُعتبر المطر محتملاً ابتداءً من (%)", save: "حفظ", reset: "القيم الافتراضية",
+    footer: "مشروع إنترنت الأشياء · Wokwi + Firebase", lastUpd: "آخر تحديث:",
+    waiting: "في انتظار البيانات…", online: "متصل", offline: "غير متصل (لا بيانات)", sensorBad: "المستشعر معطّل", demoOn: "وضع العرض",
+    pumpOn: "يسقي", pumpOff: "متوقفة", pumpOnSub: "المضخة تعمل", pumpOffSub: "المضخة متوقفة", pumpOnShort: "المضخة: تعمل", pumpOffShort: "المضخة: متوقفة",
+    humShort: "التربة", rainShort: "المطر", noEntries: "لا توجد قرارات بعد.",
+    noData: "لا توجد بيانات واردة: تأكد أن محاكاة Wokwi تعمل وأن firebaseConfig صحيح.",
+    denied: "رفض Firebase الوصول: تحقق من قواعد القاعدة (هل انتهى وضع الاختبار؟).",
+    rangeErr: "القيم بين 0 و100 فقط.", orderErr: "يجب أن تكون العتبة الحرجة أقل من عتبة الري.",
+    saved: "تم الحفظ. يُطبَّق في الدورة القادمة.", saveErr: "خطأ في الحفظ: ", demoSaved: "تم تطبيق الإعدادات (عرض تجريبي).", resetDone: "أُعيدت القيم الافتراضية (لا تنسَ الحفظ).",
+    msgs: {
+      SOL_SUFFISANT: ["لا حاجة للري", "التربة رطبة بما يكفي.", "✅", "ok"],
+      ARROSAGE: ["ري", "التربة جافة قليلاً ولا مطر متوقع: تبدأ المضخة بالعمل.", "💧", "water"],
+      ARROSAGE_EN_COURS: ["ري جارٍ", "تواصل المضخة العمل حتى بلوغ الرطوبة المستهدفة.", "🚿", "water"],
+      ATTENTE_PLUIE: ["تأجيل الري", "التربة جافة قليلاً لكن المطر محتمل: ننتظر لتوفير الماء.", "⏳", "warn"],
+      ARROSAGE_CRITIQUE: ["ري عاجل", "التربة جافة جداً: نسقي رغم المطر المتوقع لحماية المحصول.", "🚨", "crit"],
+      PAUSE_SECURITE: ["توقف أمان", "عملت المضخة طويلاً: استراحة قبل الاستئناف.", "🛑", "warn"],
+      CAPTEUR_HS: ["المستشعر معطّل", "لا قياس موثوق: تم إيقاف المضخة للأمان.", "⚠️", "crit"]
+    },
+    chartHum: "الرطوبة (%)", chartArr: "عتبة الري", chartCrit: "العتبة الحرجة"
+  }
+};
+let lang = document.documentElement.lang === "ar" ? "ar" : "fr";
+const t = k => I18N[lang][k];
+
+/* ================= Etat ================= */
+const state = { z: null, cfg: { ...DEFAULT_CFG }, rain: 0 };
+let lastReceived = 0, lastDecision = null, demo = false, demoTimer = null, receivedOnce = false;
+const journal = [];
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ================= Utilitaires ================= */
+const lerp = (a, b, k) => a + (b - a) * k;
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mix = (c1, c2, k) => { const a = hex(c1), b = hex(c2); return "#" + a.map((v, i) => Math.round(lerp(v, b[i], k)).toString(16).padStart(2, "0")).join(""); };
+function animateNumber(el, to) {
+  const from = Number(el.dataset.v || 0); el.dataset.v = to;
+  if (reduceMotion || from === to) { el.textContent = to; return; }
+  const t0 = performance.now(), dur = 700;
+  (function step(now) {
+    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = Math.round(lerp(from, to, e));
+    if (k < 1) requestAnimationFrame(step);
+  })(t0);
+}
+let toastTimer;
+function toast(msg) { const el = $("toast"); el.textContent = msg; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 3200); }
+function setStatus(kind, text) { $("statusPill").className = "pill " + kind; $("statusText").textContent = text; }
+function showBanner(text, isErr) { const b = $("banner"); b.textContent = text; b.className = "banner show" + (isErr ? " err" : ""); }
+function hideBanner() { $("banner").className = "banner"; }
+
+/* ================= Scene ================= */
+(function buildScene() {
+  const rg = $("rainG"); const ns = "http://www.w3.org/2000/svg";
+  for (let i = 0; i < 28; i++) {
+    const x = 20 + i * 22 + (i % 3) * 5, y = 96 + (i * 17) % 40;
+    const l = document.createElementNS(ns, "line");
+    l.setAttribute("x1", x); l.setAttribute("y1", y); l.setAttribute("x2", x - 4); l.setAttribute("y2", y + 14);
+    l.setAttribute("class", "drop"); l.style.animationDelay = (-(i * 0.137) % 0.9).toFixed(2) + "s"; l.style.animationDuration = (0.7 + (i % 4) * 0.12) + "s";
+    rg.appendChild(l);
+  }
+  const sd = $("soilDots");
+  for (let i = 0; i < 34; i++) {
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("cx", 14 + (i * 53) % 620); c.setAttribute("cy", 210 + (i * 29) % 62); c.setAttribute("r", 2 + (i % 3));
+    sd.appendChild(c);
+  }
+  const sp = $("spray"), dxs = [-120, -85, -50, 45, 85, 120, 150, 105, -150, 65];
+  dxs.forEach((dx, i) => {
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("r", 3.2); c.setAttribute("fill", "#7fd0ff"); c.style.setProperty("--dx", dx + "px"); c.style.animationDelay = (i * 0.11) + "s";
+    sp.appendChild(c);
+  });
+})();
+
+function updateScene() {
+  const z = state.z, cfg = state.cfg;
+  const hum = z && z.sensors && typeof z.sensors.humidite_sol_pct === "number" ? z.sensors.humidite_sol_pct : null;
+  const r = Math.max(0, Math.min(1, state.rain / 100));
+  $("skyTop").setAttribute("stop-color", mix("#4aa8ff", "#566a82", r)); $("skyBot").setAttribute("stop-color", mix("#c4e8ff", "#98a8bb", r));
+  $("sunG").style.opacity = String(Math.max(0.05, 1 - r * 1.1));
+  $("cloudG").style.opacity = String(0.18 + r * 0.82);
+  const cloudCol = mix("#f4f9ff", "#8b9aad", r); $("cloudA").setAttribute("fill", cloudCol); $("cloudB").setAttribute("fill", cloudCol);
+  const drops = $("rainG").children, n = Math.round(r * drops.length * (state.rain >= 30 ? 1 : 0));
+  for (let i = 0; i < drops.length; i++) drops[i].style.display = i < n ? "" : "none";
+  const h = hum == null ? 50 : hum / 100;
+  $("soilTop").setAttribute("stop-color", mix("#d2ab72", "#4a3322", h)); $("soilBot").setAttribute("stop-color", mix("#9a7444", "#2a1c12", h));
+  $("soilDots").setAttribute("opacity", String(hum == null ? 0 : (0.15 + h * 0.7).toFixed(2)));
+  let leaf = "#3ddc84", rot = 0, sc = 1;
+  if (hum == null) { leaf = "#7d8c83"; sc = 0.9; }
+  else if (hum <= cfg.seuil_critique) { leaf = "#c7a548"; rot = 14; sc = 0.82; }
+  else if (hum < cfg.seuil_arrosage) { leaf = "#a9cf4a"; rot = 5; sc = 0.93; }
+  else { sc = 1 + Math.min(0.12, (hum - cfg.seuil_arrosage) / 500); }
+  document.querySelectorAll("#plant .leaf, #plant2 .leaf").forEach(e => e.setAttribute("fill", leaf));
+  $("plant").style.transform = `translate(440px,198px) rotate(${rot}deg) scale(${sc})`;
+  $("plant2").style.transform = `translate(540px,198px) rotate(${rot * 0.8}deg) scale(${0.7 * sc})`;
+  $("spray").classList.toggle("on", !!(z && z.pompe === "ON"));
+  $("tagRain").textContent = "☔ " + Math.round(state.rain) + " %";
+  $("tagSoil").textContent = "🌱 " + (hum == null ? "--" : Math.round(hum) + " %");
+}
+
+/* ================= Graphique ================= */
+const MAX_POINTS = 60;
+const chart = new Chart($("chart"), {
+  type: "line",
+  data: { labels: [], datasets: [
+    { label: "", data: [], borderColor: "#34d399", borderWidth: 3, fill: true, tension: .35, pointRadius: 3.5, pointHoverRadius: 6, pointBackgroundColor: [],
+      backgroundColor: ctx => { const a = ctx.chart.chartArea; if (!a) return "rgba(52,211,153,.2)";
+        const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom); g.addColorStop(0, "rgba(52,211,153,.38)"); g.addColorStop(1, "rgba(52,211,153,0)"); return g; } },
+    { label: "", data: [], borderColor: "#fbbf24", borderDash: [6, 5], borderWidth: 2, pointRadius: 0 },
+    { label: "", data: [], borderColor: "#f87171", borderDash: [6, 5], borderWidth: 2, pointRadius: 0 }
+  ]},
+  options: { responsive: true, maintainAspectRatio: false, animation: { duration: reduceMotion ? 0 : 500 }, interaction: { mode: "index", intersect: false },
+    scales: { y: { min: 0, max: 100, grid: { color: "rgba(128,160,140,.18)" }, title: { display: true, text: "%" } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } } },
+    plugins: { legend: { position: "bottom", labels: { usePointStyle: true, boxWidth: 8 } } } }
+});
+function themeChart() {
+  const light = document.documentElement.getAttribute("data-theme") === "light";
+  Chart.defaults.color = light ? "#3f5a4b" : "#9db8a9";
+  chart.options.scales.y.title.color = chart.options.scales.x.ticks.color = chart.options.scales.y.ticks.color = chart.options.plugins.legend.labels.color = Chart.defaults.color;
+  chart.options.scales.y.grid.color = light ? "rgba(14,80,50,.12)" : "rgba(160,200,180,.14)";
+  chart.update("none");
+}
+function chartLabels() { const d = chart.data.datasets; d[0].label = t("chartHum"); d[1].label = t("chartArr"); d[2].label = t("chartCrit"); chart.update("none"); }
+function addPoint(time, hum, pompe, cfg) {
+  const d = chart.data; d.labels.push(time); d.datasets[0].data.push(hum);
+  d.datasets[0].pointBackgroundColor.push(pompe ? "#38bdf8" : "#34d399");
+  d.datasets[1].data.push(cfg.seuil_arrosage); d.datasets[2].data.push(cfg.seuil_critique);
+  if (d.labels.length > MAX_POINTS) { d.labels.shift(); d.datasets.forEach(s => s.data.shift()); d.datasets[0].pointBackgroundColor.shift(); }
+  chart.update();
+}
+function clearChart() { const d = chart.data; d.labels = []; d.datasets.forEach(s => (s.data = [])); d.datasets[0].pointBackgroundColor = []; chart.update("none"); }
+
+/* ================= Rendu ================= */
+function renderJournal() {
+  const ul = $("log"); ul.innerHTML = "";
+  if (!journal.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = t("noEntries"); ul.appendChild(li); return; }
+  journal.forEach(e => {
+    const m = I18N[lang].msgs[e.key] || [e.key, "", "•", "none"];
+    const li = document.createElement("li"); li.dataset.tone = m[3];
+    li.innerHTML = '<span class="dotl"></span><time></time><span class="what"></span>';
+    li.querySelector(".dotl").textContent = m[2]; li.querySelector("time").textContent = e.time;
+    li.querySelector(".what").textContent = m[0] + (e.hum != null ? " · " + Math.round(e.hum) + " %" : "");
+    ul.appendChild(li);
+  });
+}
+
+function render(z, silent) {
+  state.z = z;
+  const hum = z.sensors && typeof z.sensors.humidite_sol_pct === "number" ? z.sensors.humidite_sol_pct : null;
+  const cfg = { ...DEFAULT_CFG, ...(z.config || {}) }; state.cfg = cfg;
+  if (z.sensors && typeof z.sensors.pluie_prevue_pct === "number") state.rain = z.sensors.pluie_prevue_pct;
+  const pompeOn = z.pompe === "ON";
+  const time = new Date().toLocaleTimeString("fr-FR");
+
+  // jauge
+  const bar = $("gaugeBar"), box = $("gaugeBox");
+  if (hum == null) { $("gaugeText").textContent = "--"; bar.style.strokeDashoffset = 351.86; $("gaugeText").dataset.v = 0; }
+  else {
+    const cur = Number($("gaugeText").dataset.v || 0); $("gaugeText").dataset.v = cur; animateNumber($("gaugeText"), Math.round(hum));
+    bar.style.strokeDashoffset = 351.86 * (1 - hum / 100);
+    box.style.color = hum <= cfg.seuil_critique ? "#f87171" : hum < cfg.seuil_arrosage ? "#fbbf24" : "#34d399";
+  }
+  $("tickArr").setAttribute("transform", `rotate(${cfg.seuil_arrosage * 3.6} 70 70)`);
+  $("tickCrit").setAttribute("transform", `rotate(${cfg.seuil_critique * 3.6} 70 70)`);
+
+  // pompe
+  $("pumpWrap").classList.toggle("on", pompeOn);
+  $("pumpText").textContent = pompeOn ? t("pumpOn") : t("pumpOff");
+  $("pumpSub").textContent = pompeOn ? t("pumpOnSub") : t("pumpOffSub");
+
+  // decision
+  const m = I18N[lang].msgs[z.decision] || [z.decision || "--", "", "•", "none"];
+  const dec = $("decision"); dec.dataset.tone = m[3];
+  $("decEmoji").textContent = m[2]; $("decTitle").textContent = m[0]; $("decText").textContent = m[1];
+  $("chipHum").textContent = "🌱 " + t("humShort") + " " + (hum == null ? "--" : Math.round(hum) + " %");
+  $("chipRain").textContent = "☔ " + t("rainShort") + " " + Math.round(state.rain) + " %";
+  $("chipPump").textContent = pompeOn ? t("pumpOnShort") : t("pumpOffShort");
+
+  // stats
+  if (z.stats) { animateNumber($("stPump"), z.stats.cycles_pompe || 0); animateNumber($("stRain"), z.stats.cycles_evites_pluie || 0); }
+  if (z.device_id) $("devId").textContent = z.device_id;
+  $("lastUpd").textContent = time;
+
+  // statut
+  if (demo) setStatus("demo", t("demoOn")); else if (z.status === "ERREUR") setStatus("bad", t("sensorBad")); else setStatus("ok", t("online"));
+
+  // reglages (sans ecraser une saisie en cours)
+  if (!silent && !document.activeElement.matches(".field input")) syncCfgInputs(cfg);
+  if (!silent) { $("rainRange").value = state.rain; $("rainVal").textContent = Math.round(state.rain); }
+
+  updateScene();
+  if (!silent) {
+    if (hum != null) addPoint(time, hum, pompeOn, cfg);
+    if (z.decision !== lastDecision) {
+      lastDecision = z.decision; dec.classList.remove("pop"); void dec.offsetWidth; dec.classList.add("pop");
+      journal.unshift({ key: z.decision, hum, time }); if (journal.length > 10) journal.pop();
+      renderJournal();
+    }
+  }
+}
+
+function syncCfgInputs(cfg) {
+  $("cfgArr").value = cfg.seuil_arrosage; $("cfgCrit").value = cfg.seuil_critique; $("cfgPluie").value = cfg.seuil_pluie;
+  $("oArr").textContent = cfg.seuil_arrosage; $("oCrit").textContent = cfg.seuil_critique; $("oPluie").textContent = cfg.seuil_pluie;
+}
+
+/* ================= Langue & theme ================= */
+function applyLang(l) {
+  lang = l; const d = document.documentElement; d.lang = l; d.dir = l === "ar" ? "rtl" : "ltr";
+  try { localStorage.setItem("irr-lang", l); } catch (e) {}
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-aria]").forEach(el => el.setAttribute("aria-label", t(el.dataset.i18nAria)));
+  $("langFr").setAttribute("aria-pressed", l === "fr"); $("langAr").setAttribute("aria-pressed", l === "ar");
+  document.title = t("title");
+  chartLabels(); renderJournal();
+  if (state.z) render(state.z, true);
+  else { setStatus(demo ? "demo" : "", t(demo ? "demoOn" : "waiting")); $("decTitle").textContent = "--"; $("decText").textContent = ""; }
+}
+$("langFr").addEventListener("click", () => applyLang("fr"));
+$("langAr").addEventListener("click", () => applyLang("ar"));
+$("themeBtn").addEventListener("click", () => {
+  const d = document.documentElement, n = d.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  d.setAttribute("data-theme", n); try { localStorage.setItem("irr-theme", n); } catch (e) {} themeChart();
+});
+
+/* ================= Firebase (temps reel) ================= */
+onValue(ref(db, "/irrigation/zone1"), snap => {
+  if (demo) return;
+  const z = snap.val(); if (!z) return;
+  lastReceived = Date.now(); receivedOnce = true; hideBanner(); render(z);
+}, err => { showBanner(err && /permission/i.test(err.message) ? t("denied") : (err && err.message) || "Firebase", true); });
+
+onValue(ref(db, "/irrigation/forecast"), snap => {
+  if (demo) return;
+  const v = snap.val();
+  if (typeof v === "number") { state.rain = v; if (document.activeElement !== $("rainRange")) { $("rainRange").value = v; $("rainVal").textContent = v; } updateScene(); }
+});
+
+setInterval(() => {
+  if (demo) return;
+  if (lastReceived && Date.now() - lastReceived > 15000) setStatus("", t("offline"));
+  if (!receivedOnce && performance.now() > 12000) showBanner(t("noData"), false);
+}, 1000);
+
+/* ================= Actions ================= */
+function setRain(v) {
+  v = Number(v); state.rain = v; $("rainRange").value = v; $("rainVal").textContent = v;
+  if (demo) { demoState.rain = v; updateScene(); return; }
+  updateScene(); set(ref(db, "/irrigation/forecast"), v).catch(e => toast(t("saveErr") + e.message));
+}
+$("rainRange").addEventListener("input", e => { $("rainVal").textContent = e.target.value; state.rain = Number(e.target.value); updateScene(); });
+$("rainRange").addEventListener("change", e => setRain(e.target.value));
+$("presets").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (b) setRain(b.dataset.v); });
+[["cfgArr", "oArr"], ["cfgCrit", "oCrit"], ["cfgPluie", "oPluie"]].forEach(([i, o]) => $(i).addEventListener("input", e => { $(o).textContent = e.target.value; }));
+$("cfgReset").addEventListener("click", () => { syncCfgInputs(DEFAULT_CFG); $("cfgMsg").textContent = t("resetDone"); });
+$("cfgSave").addEventListener("click", async () => {
+  const cfg = { seuil_arrosage: Number($("cfgArr").value), seuil_critique: Number($("cfgCrit").value), seuil_pluie: Number($("cfgPluie").value) };
+  const msg = $("cfgMsg");
+  if (Object.values(cfg).some(v => Number.isNaN(v) || v < 0 || v > 100)) { msg.textContent = t("rangeErr"); return; }
+  if (cfg.seuil_critique >= cfg.seuil_arrosage) { msg.textContent = t("orderErr"); return; }
+  if (demo) { demoState.cfg = cfg; msg.textContent = t("demoSaved"); toast(t("demoSaved")); return; }
+  try { await set(ref(db, "/irrigation/config"), cfg); msg.textContent = t("saved"); toast("✅ " + t("saved")); }
+  catch (e) { msg.textContent = t("saveErr") + e.message; }
+});
+
+/* ================= Mode demo (donnees simulees) ================= */
+const demoState = { hum: 58, rain: 0, pompe: false, cfg: { ...DEFAULT_CFG }, cp: 0, ce: 0, consec: 0 };
+function demoDecide(h, rain, on, c) {
+  if (h <= c.seuil_critique) return [true, "ARROSAGE_CRITIQUE"];
+  if (on && h < c.seuil_arrosage + 10) return [true, "ARROSAGE_EN_COURS"];
+  if (h >= c.seuil_arrosage) return [false, "SOL_SUFFISANT"];
+  if (rain >= c.seuil_pluie) return [false, "ATTENTE_PLUIE"];
+  return [true, "ARROSAGE"];
+}
+function demoTick() {
+  const s = demoState;
+  s.hum += (s.pompe ? 4.5 : -2.2) + (Math.random() - 0.5) * 1.2; s.hum = Math.max(2, Math.min(98, s.hum));
+  const [on, why] = demoDecide(s.hum, s.rain, s.pompe, s.cfg); s.pompe = on;
+  if (on) s.cp++; if (why === "ATTENTE_PLUIE") s.ce++;
+  render({ device_id: "DEMO", status: "OK", sensors: { humidite_sol_pct: Math.round(s.hum * 10) / 10, pluie_prevue_pct: s.rain },
+           pompe: on ? "ON" : "OFF", decision: why, stats: { cycles_pompe: s.cp, cycles_evites_pluie: s.ce }, config: s.cfg });
+}
+function resetView() { state.z = null; lastDecision = null; journal.length = 0; clearChart(); renderJournal(); updateScene(); }
+$("demoBtn").addEventListener("click", () => {
+  demo = !demo; $("demoBtn").setAttribute("aria-pressed", demo); resetView();
+  if (demo) { hideBanner(); demoState.rain = state.rain; demoTick(); demoTimer = setInterval(demoTick, 1800); setStatus("demo", t("demoOn")); }
+  else { clearInterval(demoTimer); lastReceived = 0; receivedOnce = false; setStatus("", t("waiting")); }
+});
+
+/* ================= Demarrage ================= */
+themeChart(); applyLang(lang); updateScene();
+</script>
+</body>
+</html>
